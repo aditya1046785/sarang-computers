@@ -1,0 +1,50 @@
+appId: com.printflow.desktop
+productName: PrintFlow
+copyright: Copyright © 2026 PrintFlow
+
+directories:
+  output: release
+
+# Files packed inside app.asar (Electron + Node server + React UI)
+files:
+  - electron/main.cjs
+  - dist/server/**/*
+  - client/dist/**/*
+  - package.json
+  - node_modules/**/*
+  - "!**/*.map"
+  - "!client/src/**/*"
+  - "!server/**/*"
+  - "!data/**/*"
+  - "!release/**/*"
+
+# Unpacked native addon so SQLite loads directly from disk
+asarUnpack:
+  - node_modules/better-sqlite3/**/*
+
+# External binaries bundled OUTSIDE app.asar so Windows can execute them directly
+# Place SumatraPDF.exe, cloudflared.exe, and LibreOffice/ inside /bin before building.
+extraResources:
+  - from: bin
+    to: bin
+    filter:
+      - "**/*"
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: PrintFlow-Setup-${version}.exe
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: PrintFlow
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+
+compression: normal

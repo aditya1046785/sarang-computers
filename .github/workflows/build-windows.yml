@@ -1,0 +1,80 @@
+name: Build Windows Installer (.exe)
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_libreoffice:
+        description: "Bundle LibreOffice Portable inside the installer (~180MB larger, zero separate installs)"
+        type: boolean
+        default: true
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install server & Electron dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Install client dependencies
+        run: npm --prefix client install --no-audit --no-fund
+
+      - name: Build TypeScript server & React frontend
+        run: npm run build
+
+      - name: Bundle SumatraPDF.exe (silent PDF printer)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path bin | Out-Null
+          $zipPath = "$env:TEMP\SumatraPDF.zip"
+          Invoke-WebRequest -Uri "https://www.sumatrapdfreader.org/dl/rel/3.5.2/SumatraPDF-3.5.2-64.zip" -OutFile $zipPath
+          Expand-Archive -Path $zipPath -DestinationPath "$env:TEMP\sumatra" -Force
+          $exe = Get-ChildItem -Path "$env:TEMP\sumatra" -Filter "SumatraPDF*.exe" | Select-Object -First 1
+          Copy-Item -Path $exe.FullName -Destination "bin\SumatraPDF.exe" -Force
+          Write-Host "Bundled SumatraPDF.exe successfully."
+
+      - name: Bundle cloudflared.exe (Named Tunnel for QR Mode)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -OutFile "bin\cloudflared.exe"
+          Write-Host "Bundled cloudflared.exe successfully."
+
+      - name: Bundle LibreOffice (zero separate installs required)
+        if: ${{ inputs.bundle_libreoffice != false }}
+        shell: pwsh
+        run: |
+          $msiPath = "$env:TEMP\LibreOffice.msi"
+          $loUrl = "https://download.documentfoundation.org/libreoffice/stable/24.8.4/win/x86_64/LibreOffice_24.8.4_Win_x86-64.msi"
+          Write-Host "Downloading LibreOffice..."
+          Invoke-WebRequest -Uri $loUrl -OutFile $msiPath
+          Write-Host "Extracting LibreOffice administrative image into bin\LibreOffice..."
+          $extractDir = "$env:TEMP\lo_extract"
+          Start-Process msiexec.exe -ArgumentList "/a `"$msiPath`" /qn TARGETDIR=`"$extractDir`"" -Wait -NoNewWindow
+          $loProgram = Get-ChildItem -Path $extractDir -Directory -Recurse | Where-Object { Test-Path (Join-Path $_.FullName "program\soffice.exe") } | Select-Object -First 1
+          if (-not $loProgram) {
+            throw "Could not locate extracted LibreOffice program\soffice.exe"
+          }
+          Move-Item -Path $loProgram.FullName -Destination "bin\LibreOffice" -Force
+          Write-Host "Bundled LibreOffice into bin\LibreOffice successfully."
+
+      - name: Build single Windows NSIS installer (.exe)
+        run: npx electron-builder --win nsis --x64 --publish never
+
+      - name: Upload PrintFlow-Setup.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrintFlow-Windows-Installer
+          path: release/PrintFlow-Setup-*.exe
+          if-no-files-found: error
