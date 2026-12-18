@@ -56,8 +56,26 @@ jobs:
         shell: pwsh
         run: |
           $msiPath = "$env:TEMP\LibreOffice.msi"
-          $loUrl = "https://download.documentfoundation.org/libreoffice/stable/24.8.4/win/x86_64/LibreOffice_24.8.4_Win_x86-64.msi"
-          Write-Host "Downloading LibreOffice..."
+          $stableIndex = (Invoke-WebRequest -Uri "https://download.documentfoundation.org/libreoffice/stable/" -UseBasicParsing).Content
+          $versions = [regex]::Matches($stableIndex, 'href="(\d+\.\d+\.\d+)/"') | ForEach-Object { [version]$_.Groups[1].Value } | Sort-Object -Descending
+          $loUrl = $null
+          foreach ($ver in $versions) {
+            $dirUrl = "https://download.documentfoundation.org/libreoffice/stable/$ver/win/x86_64/"
+            try {
+              $dirHtml = (Invoke-WebRequest -Uri $dirUrl -UseBasicParsing).Content
+              $match = [regex]::Match($dirHtml, 'href="(LibreOffice_[^"]+_Win_x86-64\.msi)"')
+              if ($match.Success) {
+                $loUrl = "$dirUrl$($match.Groups[1].Value)"
+                break
+              }
+            } catch {
+              continue
+            }
+          }
+          if (-not $loUrl) {
+            $loUrl = "https://downloadarchive.documentfoundation.org/libreoffice/old/24.8.4.2/win/x86_64/LibreOffice_24.8.4.2_Win_x86-64.msi"
+          }
+          Write-Host "Downloading LibreOffice from: $loUrl"
           Invoke-WebRequest -Uri $loUrl -OutFile $msiPath
           Write-Host "Extracting LibreOffice administrative image into bin\LibreOffice..."
           $extractDir = "$env:TEMP\lo_extract"
