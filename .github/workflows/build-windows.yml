@@ -78,14 +78,27 @@ jobs:
           Write-Host "Downloading LibreOffice from: $loUrl"
           Invoke-WebRequest -Uri $loUrl -OutFile $msiPath
           Write-Host "Extracting LibreOffice administrative image into bin\LibreOffice..."
-          $extractDir = "$env:TEMP\lo_extract"
-          Start-Process msiexec.exe -ArgumentList "/a `"$msiPath`" /qn TARGETDIR=`"$extractDir`"" -Wait -NoNewWindow
-          $loProgram = Get-ChildItem -Path $extractDir -Directory -Recurse | Where-Object { Test-Path (Join-Path $_.FullName "program\soffice.exe") } | Select-Object -First 1
-          if (-not $loProgram) {
-            throw "Could not locate extracted LibreOffice program\soffice.exe"
+          $extractDir = Join-Path $env:TEMP "lo_extract"
+          $msiLog = Join-Path $env:TEMP "lo_msi.log"
+          if (Test-Path $extractDir) { Remove-Item -Recurse -Force $extractDir }
+          New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
+          $msiArgs = @("/a", "`"$msiPath`"", "/qn", "TARGETDIR=`"$extractDir`"", "/l*v", "`"$msiLog`"")
+          $proc = Start-Process -FilePath "msiexec.exe" -ArgumentList $msiArgs -Wait -PassThru -NoNewWindow
+          Write-Host "msiexec exit code: $($proc.ExitCode)"
+          $soffice = Get-ChildItem -Path $extractDir -Filter "soffice.exe" -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $soffice) {
+            Write-Host "Extracted top-level contents:"
+            Get-ChildItem -Path $extractDir -ErrorAction SilentlyContinue | Select-Object Name
+            if (Test-Path $msiLog) {
+              Write-Host "--- Last 40 lines of msiexec log ---"
+              Get-Content -Path $msiLog -Tail 40
+            }
+            throw "Could not locate extracted LibreOffice program\soffice.exe (msiexec exit code: $($proc.ExitCode))"
           }
-          Move-Item -Path $loProgram.FullName -Destination "bin\LibreOffice" -Force
-          Write-Host "Bundled LibreOffice into bin\LibreOffice successfully."
+          $loRoot = $soffice.Directory.Parent.FullName
+          if (Test-Path "bin\LibreOffice") { Remove-Item -Recurse -Force "bin\LibreOffice" }
+          Move-Item -Path $loRoot -Destination "bin\LibreOffice" -Force
+          Write-Host "Bundled LibreOffice into bin\LibreOffice successfully ($loRoot)."
 
       - name: Build single Windows NSIS installer (.exe)
         run: npx electron-builder --win nsis --x64 --publish never
